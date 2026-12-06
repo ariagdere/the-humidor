@@ -49,18 +49,6 @@ function cap(str) {
   return str.charAt(0).toUpperCase() + str.slice(1);
 }
 
-// /photos/cigars/:id 1 haftalık uzun cache ile dönüyor (bkz. photosRoute.ts) --
-// bu doğru, ANCAK URL sabit kalırsa foto URL'den/dosyadan güncellendiğinde
-// tarayıcı eski görseli hâlâ cache'ten gösterir. c.updated_at her foto
-// değişiminde değiştiği için (hem PUT /:id hem PUT /:id/photo bunu set ediyor)
-// query param olarak eklemek URL'i "versiyonluyor" -- foto değişince URL de
-// değişip tazeyi çeker, değişmeyen fotoğraflar hâlâ tam cache avantajını korur.
-function photoUrl(c) {
-  if (!c.has_photo) return null;
-  const v = Date.parse(c.updated_at) || 0;
-  return `/photos/cigars/${c.id}?v=${v}`;
-}
-
 function fmtDate(iso) {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -244,14 +232,11 @@ function renderInventoryList(cigars, filtersActive) {
     row.className = "cigar-row";
     row.addEventListener("click", () => openCigarModal(c.id));
 
-    const photoHtml = c.has_photo
-      ? `<img class="cigar-row-photo" src="${photoUrl(c)}" alt="" />`
-      : `<div class="cigar-row-photo-placeholder">${esc((c.brand || "?").charAt(0))}</div>`;
-
     const title = [c.brand, c.line].filter(Boolean).join(" ");
 
+    // Fotoğraf yok -- satırın solunda markanın baş harfi (monogram) duruyor.
     row.innerHTML = `
-      ${photoHtml}
+      <div class="cigar-row-monogram" aria-hidden="true">${esc((c.brand || "?").charAt(0))}</div>
       <div class="cigar-row-main">
         <div class="cigar-row-title">${esc(title)}</div>
         <div class="cigar-row-sub">${esc(c.vitola) || "&nbsp;"}</div>
@@ -553,7 +538,6 @@ function renderCigarModal(c) {
         <h3 class="md-title">${esc(title)} <span class="favorite-star favorite-star-lg${c.is_favorite ? " is-favorite" : ""}" id="md-favorite-star" role="button" tabindex="0" aria-label="Toggle favorite">★</span></h3>
         <p class="md-sub">${esc(c.vitola) || "&nbsp;"}</p>
       </div>
-      ${c.has_photo ? `<img class="md-photo" src="${photoUrl(c)}" alt="" id="md-photo-img" />` : ""}
     </div>
     <div class="md-stock-row">
       <p class="md-stock">${remaining} left &nbsp;·&nbsp; ${c.total_bought} bought, ${c.total_smoked} smoked</p>
@@ -602,8 +586,6 @@ function renderCigarModal(c) {
           <label class="field field-sm"><span>Coffee</span><input name="pairing_coffee" type="text" value="${esc(c.pairing_coffee || "")}" /></label>
           <label class="field field-sm"><span>Soft drink / cocktail</span><input name="pairing_drink" type="text" value="${esc(c.pairing_drink || "")}" /></label>
         </div>
-        <label class="field"><span>Photo URL</span><input name="photo_url" type="url" value="${esc(c.photo_url || "")}" /></label>
-        <label class="field"><span>Or upload a photo</span><input type="file" id="profile-photo-file" accept="image/*" /></label>
         <label class="field"><span>Notes</span><textarea name="notes" rows="2">${esc(c.notes || "")}</textarea></label>
         <div class="form-actions">
           <button type="submit" class="btn-primary">Save profile</button>
@@ -733,18 +715,7 @@ function renderCigarModal(c) {
   wireFixedCombo(document.querySelector('#rating-form .combo:not([data-category])'));
 }
 
-function openLightbox(src) {
-  const overlay = document.createElement("div");
-  overlay.className = "lightbox";
-  overlay.innerHTML = `<img src="${esc(src)}" alt="" />`;
-  overlay.addEventListener("click", () => overlay.remove());
-  document.body.appendChild(overlay);
-}
-
 function wireModalForms(cigarId) {
-  const photoImg = document.getElementById("md-photo-img");
-  if (photoImg) photoImg.addEventListener("click", () => openLightbox(photoImg.src));
-
   const favStar = document.getElementById("md-favorite-star");
   if (favStar) {
     favStar.addEventListener("click", (e) => toggleFavorite(e, cigarId, favStar));
@@ -776,26 +747,10 @@ function wireModalForms(cigarId) {
     const status = profileForm.querySelector('[data-status-for="profile"]');
     const data = Object.fromEntries(new FormData(profileForm));
     Object.keys(data).forEach((k) => { if (data[k] === "") delete data[k]; });
-    // photo_url alanı da gönderiliyorsa PUT /api/cigars/:id zaten onu indirip
-    // photo_data'yı DEĞİŞTİRİYOR (bkz. cigars.ts). Elle dosya seçildiyse aynı
-    // "yerine geçme" davranışını /photo endpoint'iyle ayrıca yapıyoruz.
-    const photoFile = document.getElementById("profile-photo-file")?.files[0];
     try {
       await apiFetch(`/api/cigars/${cigarId}`, { method: "PUT", body: JSON.stringify(data) });
-      let photoWarning = "";
-      if (photoFile) {
-        try {
-          await apiFetch(`/api/cigars/${cigarId}/photo`, {
-            method: "PUT",
-            body: photoFile,
-            headers: { "Content-Type": photoFile.type || "application/octet-stream" },
-          });
-        } catch (photoErr) {
-          photoWarning = ` (photo upload failed: ${photoErr.message})`;
-        }
-      }
-      status.textContent = `Saved ✓${photoWarning}`;
-      status.className = photoWarning ? "form-status err" : "form-status ok";
+      status.textContent = "Saved ✓";
+      status.className = "form-status ok";
       const fresh = await apiFetch(`/api/cigars/${cigarId}`);
       renderCigarModal(fresh);
       loadInventory(); loadStats();
@@ -1144,28 +1099,9 @@ cigarForm.addEventListener("submit", async (e) => {
   try {
     const created = await apiFetch("/api/cigars", { method: "POST", body: JSON.stringify(data) });
 
-    // photo_url verildiyse sunucu zaten indirmeyi denedi. Elle bir dosya da
-    // seçilmişse (link çalışmadıysa yedek olarak, ya da baştan tercih
-    // edildiyse) onu ayrıca yüklüyoruz — cigars.ts'teki UPDATE tek satır
-    // olduğu için bu, indirilen fotoğrafın YERİNE geçer, ikisi birikmez.
-    const photoFile = document.getElementById("cigar-photo-file").files[0];
-    let photoWarning = "";
-    if (photoFile) {
-      try {
-        await apiFetch(`/api/cigars/${created.id}/photo`, {
-          method: "PUT",
-          body: photoFile,
-          headers: { "Content-Type": photoFile.type || "application/octet-stream" },
-        });
-      } catch (photoErr) {
-        photoWarning = ` (photo upload failed: ${photoErr.message})`;
-      }
-    }
-
-    status.textContent = `Cigar saved ✓${photoWarning}`;
-    status.className = photoWarning ? "form-status err" : "form-status ok";
+    status.textContent = "Cigar saved ✓";
+    status.className = "form-status ok";
     cigarForm.reset();
-    document.getElementById("photo-preview").hidden = true;
     document.getElementById("extract-url").value = "";
     document.getElementById("extract-status").textContent = "";
     document.getElementById("extract-notes").hidden = true;
@@ -1200,11 +1136,6 @@ document.getElementById("extract-btn").addEventListener("click", async () => {
       const el = cigarForm.querySelector(`[name="${key}"]`);
       if (el && data[key] !== null && data[key] !== undefined && data[key] !== "") el.value = data[key];
     }
-    if (data.photo_url) {
-      document.getElementById("cigar-photo-url").value = data.photo_url;
-      document.getElementById("photo-preview-img").src = data.photo_url;
-      document.getElementById("photo-preview").hidden = false;
-    }
     status.textContent = "Filled ✓ — review before saving";
     status.className = "form-status ok";
     if (data.confidence_notes) {
@@ -1218,11 +1149,6 @@ document.getElementById("extract-btn").addEventListener("click", async () => {
     btn.disabled = false;
     btn.textContent = "Fill";
   }
-});
-
-document.getElementById("photo-remove").addEventListener("click", () => {
-  document.getElementById("cigar-photo-url").value = "";
-  document.getElementById("photo-preview").hidden = true;
 });
 
 // --- Glossary ------------------------------------------------------------

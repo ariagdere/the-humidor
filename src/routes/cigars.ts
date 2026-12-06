@@ -1,17 +1,19 @@
-import express, { Router } from "express";
+import { Router } from "express";
 import pool from "../db";
 import { asyncHandler } from "../asyncHandler";
-import { downloadPhoto } from "../photoStorage";
 import { ANTHROPIC_VERSION, MODEL, PAIRING_INSTRUCTIONS, PAIRING_JSON_FIELDS, extractJson } from "./extract";
 
 const router = Router();
 
-// photo_data potansiyel olarak megabaytlarca binary veri -- JSON yanıtlarında
-// hiç yer almamalı. Onun yerine frontend /photos/cigars/:id'den <img> ile
-// çekiyor; burada sadece "var mı yok mu" bilgisini (has_photo) taşıyoruz.
-function stripPhotoData<T extends Record<string, unknown>>(row: T): Omit<T, "photo_data" | "photo_mime"> & { has_photo: boolean } {
-  const { photo_data, photo_mime, ...rest } = row as Record<string, unknown>;
-  return { ...rest, has_photo: photo_data !== null && photo_data !== undefined } as Omit<T, "photo_data" | "photo_mime"> & { has_photo: boolean };
+// Uygulama artık fotoğraf çekmiyor, yüklemiyor, saklamıyor. Eski fotoğraf
+// sütunları (photo_data / photo_mime / photo_url) 011 migration'ı çalışana
+// kadar tabloda durabilir; "RETURNING *" satırlarında megabaytlarca binary
+// veri JSON'a girmesin diye onları burada ayıklıyoruz. Sütunlar silindikten
+// sonra bu fonksiyon hiçbir şey yapmaz -- migration'ın ne zaman çalıştığı
+// önemli olmasın diye bilerek bırakıldı.
+function withoutPhotoColumns(row: Record<string, unknown>): Record<string, unknown> {
+  const { photo_data: _data, photo_mime: _mime, photo_url: _url, ...rest } = row;
+  return rest;
 }
 
 // GET /api/cigars — künye listesi + kalan adet + puan (liste görünümü için)
@@ -20,12 +22,11 @@ router.get(
   asyncHandler(async (_req, res) => {
     const result = await pool.query(`
       SELECT c.id, c.brand, c.line, c.vitola, c.length_mm, c.ring_gauge, c.filler, c.binder,
-             c.wrapper, c.origin, c.strength, c.flavor_profile, c.photo_url, c.notes,
+             c.wrapper, c.origin, c.strength, c.flavor_profile, c.notes,
              c.created_at, c.updated_at, c.draw_score, c.burn_score, c.construction_score,
              c.finish_score, c.overall_score, c.strength_experienced, c.scoring_notes, c.duration_minutes,
              c.pairing_whiskey, c.pairing_brandy, c.pairing_coffee, c.pairing_drink,
              c.is_favorite,
-             (c.photo_data IS NOT NULL) AS has_photo,
              s.total_bought, s.total_smoked, s.quantity_remaining
       FROM cigars c
       JOIN cigars_with_stock s ON s.id = c.id
@@ -46,12 +47,11 @@ router.get(
     // ekliyor — json_agg ile üçünü TEK sorguda, tek round-trip'te çekiyoruz.
     const result = await pool.query(
       `SELECT c.id, c.brand, c.line, c.vitola, c.length_mm, c.ring_gauge, c.filler, c.binder,
-              c.wrapper, c.origin, c.strength, c.flavor_profile, c.photo_url, c.notes,
+              c.wrapper, c.origin, c.strength, c.flavor_profile, c.notes,
               c.created_at, c.updated_at, c.draw_score, c.burn_score, c.construction_score,
               c.finish_score, c.overall_score, c.strength_experienced, c.scoring_notes, c.duration_minutes,
               c.pairing_whiskey, c.pairing_brandy, c.pairing_coffee, c.pairing_drink,
               c.is_favorite,
-              (c.photo_data IS NOT NULL) AS has_photo,
               s.total_bought, s.total_smoked, s.quantity_remaining,
         COALESCE(
           (SELECT json_agg(p.* ORDER BY p.purchase_date DESC NULLS LAST, p.id DESC)
@@ -98,7 +98,6 @@ router.post(
       origin,
       strength,
       flavor_profile,
-      photo_url,
       notes,
       pairing_whiskey,
       pairing_brandy,
@@ -110,16 +109,10 @@ router.post(
       return res.status(400).json({ error: "brand alanı zorunlu" });
     }
 
-    // photo_url verildiyse, dış linke bağımlı kalmamak için görseli hemen
-    // indirip kendi tarafımızda saklıyoruz. İndirme başarısız olursa (link
-    // ölü, resim değil, çok büyük) sessizce fotoğrafsız devam ediyoruz --
-    // bu künye kaydını başarısız kılacak bir sebep değil.
-    const downloaded = photo_url ? await downloadPhoto(photo_url) : null;
-
     const result = await pool.query(
       `INSERT INTO cigars
-        (brand, line, vitola, length_mm, ring_gauge, filler, binder, wrapper, origin, strength, flavor_profile, photo_url, notes, photo_data, photo_mime, pairing_whiskey, pairing_brandy, pairing_coffee, pairing_drink)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+        (brand, line, vitola, length_mm, ring_gauge, filler, binder, wrapper, origin, strength, flavor_profile, notes, pairing_whiskey, pairing_brandy, pairing_coffee, pairing_drink)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
        RETURNING *`,
       [
         brand,
@@ -133,17 +126,14 @@ router.post(
         origin ?? null,
         strength ?? null,
         flavor_profile ?? null,
-        photo_url ?? null,
         notes ?? null,
-        downloaded?.data ?? null,
-        downloaded?.mime ?? null,
         pairing_whiskey ?? null,
         pairing_brandy ?? null,
         pairing_coffee ?? null,
         pairing_drink ?? null,
       ]
     );
-    res.status(201).json(stripPhotoData(result.rows[0]));
+    res.status(201).json(withoutPhotoColumns(result.rows[0]));
   })
 );
 
@@ -160,7 +150,6 @@ const EDITABLE_CIGAR_FIELDS = [
   "origin",
   "strength",
   "flavor_profile",
-  "photo_url",
   "notes",
   "draw_score",
   "burn_score",
@@ -187,21 +176,8 @@ router.put(
       return res.status(400).json({ error: "Güncellenecek en az bir alan gönderilmeli" });
     }
 
-    // photo_url değiştiyse (ve boş değilse) görseli yeniden indirip
-    // photo_data/photo_mime'ı da aynı güncellemede taşıyoruz.
-    let photoUpdate: { data: Buffer | null; mime: string | null } | null = null;
-    if ("photo_url" in req.body && req.body.photo_url) {
-      const downloaded = await downloadPhoto(req.body.photo_url);
-      photoUpdate = { data: downloaded?.data ?? null, mime: downloaded?.mime ?? null };
-    }
-
-    const allFields = photoUpdate ? [...updates, "photo_data", "photo_mime"] : updates;
-    const setClause = allFields.map((field, i) => `${field} = $${i + 2}`).join(", ");
-    const values = allFields.map((field) => {
-      if (field === "photo_data") return photoUpdate!.data;
-      if (field === "photo_mime") return photoUpdate!.mime;
-      return req.body[field];
-    });
+    const setClause = updates.map((field, i) => `${field} = $${i + 2}`).join(", ");
+    const values = updates.map((field) => req.body[field]);
 
     const result = await pool.query(
       `UPDATE cigars SET ${setClause}, updated_at = now() WHERE id = $1 RETURNING *`,
@@ -211,36 +187,7 @@ router.put(
     if (result.rows.length === 0) {
       return res.status(404).json({ error: "Puro bulunamadı" });
     }
-    res.json(stripPhotoData(result.rows[0]));
-  })
-);
-
-// PUT /api/cigars/:id/photo — kullanıcının kendi seçtiği dosyayı yükler.
-// photo_url'den otomatik indirme başarısız olduğunda (link ölü, site engelliyor,
-// resim değil) manuel bir yedek yol. TEK satırlık UPDATE olduğu için her
-// yükleme öncekinin YERİNE geçiyor — URL değiştiğinde olan davranışın aynısı,
-// storage'da eski fotoğraflardan artık kalmıyor. photo_url alanına dokunmuyoruz,
-// o hâlâ "orijinal kaynak" referansı olarak durabilir.
-router.put(
-  "/:id/photo",
-  express.raw({ type: "image/*", limit: "8mb" }),
-  asyncHandler(async (req, res) => {
-    const { id } = req.params;
-
-    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
-      return res.status(400).json({ error: "Fotoğraf verisi boş veya Content-Type image/* değil" });
-    }
-
-    const mime = (req.get("content-type") || "image/jpeg").split(";")[0].trim();
-
-    const result = await pool.query(
-      `UPDATE cigars SET photo_data = $2, photo_mime = $3, updated_at = now() WHERE id = $1 RETURNING *`,
-      [id, req.body, mime]
-    );
-    if (result.rows.length === 0) {
-      return res.status(404).json({ error: "Puro bulunamadı" });
-    }
-    res.json(stripPhotoData(result.rows[0]));
+    res.json(withoutPhotoColumns(result.rows[0]));
   })
 );
 
@@ -502,7 +449,7 @@ Reply with ONLY a JSON object, nothing else:
       ]
     );
 
-    res.json(stripPhotoData(result.rows[0]));
+    res.json(withoutPhotoColumns(result.rows[0]));
   })
 );
 
