@@ -120,7 +120,7 @@ button { font-family: var(--font-body); cursor: pointer; }
 }
 
 /* ==========================================================================
-   Inventory — list rows (photo, name, counts, avg score)
+   Inventory — list rows (monogram, name, counts, avg score)
    ========================================================================== */
 .inventory-toolbar {
   display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
@@ -162,11 +162,8 @@ button { font-family: var(--font-body); cursor: pointer; }
 .cigar-row:hover { background: rgba(122, 74, 46, 0.05); }
 .cigar-row:focus-visible { outline: 2px solid var(--brass); outline-offset: -2px; }
 
-.cigar-row-photo, .cigar-row-photo-placeholder {
+.cigar-row-monogram {
   width: 52px; height: 52px; border-radius: 8px; flex-shrink: 0;
-}
-.cigar-row-photo { object-fit: cover; border: 1px solid var(--line); }
-.cigar-row-photo-placeholder {
   background: var(--brass-soft); color: var(--cedar);
   display: flex; align-items: center; justify-content: center;
   font-family: var(--font-display); font-size: 20px; font-weight: 600;
@@ -271,9 +268,6 @@ button { font-family: var(--font-body); cursor: pointer; }
 .extract-row input { flex: 1; }
 .extract-notes { font-size: 13px; color: var(--ink-soft); font-style: italic; line-height: 1.5; margin: 4px 0 12px; }
 #extract-btn:disabled { opacity: 0.6; cursor: default; }
-
-.photo-preview { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-.photo-preview img { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
 
 .field-row { display: flex; gap: 16px; margin-bottom: 14px; }
 .field-row .field { flex: 1; }
@@ -386,10 +380,6 @@ button { font-family: var(--font-body); cursor: pointer; }
 
 .md-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .md-header-text { min-width: 0; }
-.md-photo {
-  width: 68px; height: 68px; object-fit: cover; border-radius: 8px;
-  flex-shrink: 0; border: 1px solid var(--line); cursor: zoom-in;
-}
 .md-title { font-size: 22px; margin-bottom: 2px; }
 .md-sub { color: var(--ink-soft); font-size: 14px; margin: 0; }
 
@@ -401,13 +391,6 @@ button { font-family: var(--font-body); cursor: pointer; }
   white-space: nowrap; flex-shrink: 0;
 }
 .md-score-badge.unscored { background: none; border: 1px solid var(--line); color: var(--ink-soft); font-family: var(--font-body); font-weight: 600; font-size: 12px; }
-
-.lightbox {
-  position: fixed; inset: 0; background: rgba(43, 33, 26, 0.85);
-  display: flex; align-items: center; justify-content: center;
-  z-index: 200; cursor: zoom-out; padding: 40px;
-}
-.lightbox img { max-width: 90vw; max-height: 90vh; border-radius: 8px; object-fit: contain; box-shadow: var(--shadow-modal); }
 
 .rating-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 14px; }
 

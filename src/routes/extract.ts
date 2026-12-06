@@ -76,7 +76,7 @@ router.post(
 
     const prompt = `This link is a cigar product page: ${url}
 
-Use the web_fetch tool to read this page and extract: brand, line, vitola, length_mm (whole number, no decimals), ring_gauge, wrapper, origin, strength, flavor_profile, photo_url.
+Use the web_fetch tool to read this page and extract: brand, line, vitola, length_mm (whole number, no decimals), ring_gauge, wrapper, origin, strength, flavor_profile.
 
 brand/line matter a lot for us — we use them to detect duplicates, so be precise and consistent:
 - "brand" is just the manufacturer name (e.g. "Nub", "Padron").
@@ -88,7 +88,7 @@ Known glossary terms — if one matches, use that exact term; otherwise write it
 
 For strength, use ONLY one of these five values: mild, mild-medium, medium, medium-full, full.
 
-For anything not on the page (especially strength, flavor_profile, and photo_url), use the web_search tool with this product's brand/line/vitola to fill the gap. Strength in particular is often described in marketing copy or reviews rather than a clearly labeled field on the page itself — if you don't see it stated directly, search for how this cigar is typically rated (mild/medium/full) instead of leaving it blank. For photo_url, prefer a roughly SQUARE product photo if one is available — we don't crop or resize it on our end, so an already-square image looks best.
+For anything not on the page (especially strength and flavor_profile), use the web_search tool with this product's brand/line/vitola to fill the gap. Strength in particular is often described in marketing copy or reviews rather than a clearly labeled field on the page itself — if you don't see it stated directly, search for how this cigar is typically rated (mild/medium/full) instead of leaving it blank.
 
 Write all content in English regardless of the source page's language — this includes flavor_profile and confidence_notes.
 
@@ -97,7 +97,7 @@ ${PAIRING_INSTRUCTIONS}
 Keep your reasoning brief: summarize what you found on the page and what you searched for in 2-3 sentences, then go straight to the JSON.
 
 At the END of your reply, with nothing else, give only a JSON object with these fields (use null for anything you couldn't find):
-{"brand": "...", "line": "...", "vitola": "...", "length_mm": null, "ring_gauge": null, "wrapper": "...", "origin": "...", "strength": "...", "flavor_profile": "...", "photo_url": "...", ${PAIRING_JSON_FIELDS}, "confidence_notes": "a short note on what came from the page vs. what you filled in via search"}`;
+{"brand": "...", "line": "...", "vitola": "...", "length_mm": null, "ring_gauge": null, "wrapper": "...", "origin": "...", "strength": "...", "flavor_profile": "...", ${PAIRING_JSON_FIELDS}, "confidence_notes": "a short note on what came from the page vs. what you filled in via search"}`;
 
     const apiRes = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
